@@ -1,0 +1,268 @@
+use config_replay::{canonicalize::Snapshot, diff, redact::Redactor, report};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+fn snapshot(settings: Value, rules: Value) -> Snapshot {
+    serde_json::from_value(json!({
+        "version": 1, "adapter": "test", "settings": settings, "rules": rules
+    }))
+    .unwrap()
+}
+
+#[test]
+fn canonicalizes_object_order_and_compares_equal_priority_rule_order() {
+    let one = json!({"id": "a", "priority": 7, "effect": {"x": 1, "y": 2}});
+    let two = json!({"id": "b", "priority": 7, "effect": {"keep": true}});
+    let result = diff::compare(
+        snapshot(json!({}), json!([one, two])),
+        snapshot(json!({}), json!([two, one])),
+        &Redactor::default(),
+    )
+    .unwrap();
+    assert_eq!(result.summary.rule_diverged, 2);
+    assert!(
+        result
+            .entries
+            .iter()
+            .filter(|item| item.status == diff::Status::RuleDiverged)
+            .all(|item| item.path.ends_with("/order"))
+    );
+}
+
+#[test]
+fn independent_column_rules_ignore_order_and_accept_qualified_identifiers() {
+    let id = ["s".repeat(63), "t".repeat(63), "c".repeat(63)].join(".");
+    let first = json!({"id": id, "priority": 0, "effect": {"action": "keep"}});
+    let second =
+        json!({"id": "public.people.email", "priority": 0, "effect": {"action": "redact"}});
+    let unordered = |rules| {
+        serde_json::from_value::<Snapshot>(json!({
+            "version": 1, "adapter": "cloakdb", "rule_order": "independent",
+            "settings": {}, "rules": rules
+        }))
+        .unwrap()
+    };
+    let result = diff::compare(
+        unordered(json!([first, second])),
+        unordered(json!([second, first])),
+        &Redactor::default(),
+    )
+    .unwrap();
+    assert_eq!(result.summary.rule_diverged, 0);
+    assert!(
+        result
+            .entries
+            .iter()
+            .all(|entry| !entry.path.ends_with("/order"))
+    );
+}
+
+#[test]
+fn redaction_covers_nested_custom_paths_and_secret_field_names() {
+    let before = snapshot(
+        json!({"auth": {"origin": "explicit", "value": {
+            "apiKey": "old-fake-token", "credentials": {"name": "old-fake-user"},
+            "endpoint": "old-fake-endpoint", "label": "<script>example</script>"
+        }}}),
+        json!([]),
+    );
+    let after = snapshot(
+        json!({"auth": {"origin": "explicit", "value": {
+            "apiKey": "new-fake-token", "credentials": {"name": "new-fake-user"},
+            "endpoint": "new-fake-endpoint", "label": "<script>example</script>"
+        }}}),
+        json!([]),
+    );
+    let redact = Redactor::new(&["/settings/auth/endpoint".into()]).unwrap();
+    let result = diff::compare(before, after, &redact).unwrap();
+    assert_eq!(result.summary.redacted_changed, 3);
+    let json = report::json(&result).unwrap();
+    let html = report::html(&result).unwrap();
+    assert!(!json.contains("-fake-") && !html.contains("-fake-"));
+    assert!(!html.contains("<script>"));
+    assert!(html.contains("&lt;script&gt;"));
+    assert!(!json.contains("credentials/name"));
+}
+
+#[test]
+fn refuses_unmatched_redaction_and_masks_scalar_ancestors_on_shape_changes() {
+    let old = || {
+        snapshot(
+            json!({"service": {"origin": "explicit", "value": "old-fake-value"}}),
+            json!([]),
+        )
+    };
+    let new = || {
+        snapshot(
+            json!({"service": {"origin": "explicit", "value": {"endpoint": "new-fake-value"}}}),
+            json!([]),
+        )
+    };
+    assert!(
+        diff::compare(
+            old(),
+            new(),
+            &Redactor::new(&["/settings/service/typo".into()]).unwrap()
+        )
+        .is_err()
+    );
+    let report = diff::compare(
+        old(),
+        new(),
+        &Redactor::new(&["/settings/service/endpoint".into()]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(report.summary.redacted_changed, 1);
+    assert!(!crate::report::json(&report).unwrap().contains("-fake-"));
+
+    let embedded = snapshot(
+        json!({"service": {"origin": "explicit", "value": {"token": "new-fake-value"}}}),
+        json!([]),
+    );
+    let automatic = diff::compare(old(), embedded, &Redactor::default()).unwrap();
+    assert_eq!(automatic.summary.redacted_changed, 1);
+    assert!(!crate::report::json(&automatic).unwrap().contains("-fake-"));
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "config-replay-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn cli(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_config-replay"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn demo_exports_same_policy_then_detects_default_shift_with_ci_gates() {
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    fs::write(
+        dir.join("policy.json"),
+        include_bytes!("../fixtures/cloakdb-policy.json"),
+    )
+    .unwrap();
+    for (profile, expected) in [
+        ("legacy", include_str!("../fixtures/baseline.json")),
+        ("current", include_str!("../fixtures/target.json")),
+    ] {
+        let export = cli(
+            dir,
+            &[
+                "export",
+                "--adapter",
+                "cloakdb-demo",
+                "--profile",
+                profile,
+                "--input",
+                "policy.json",
+            ],
+        );
+        assert!(
+            export.status.success(),
+            "{}",
+            String::from_utf8_lossy(&export.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&export.stdout).unwrap(),
+            serde_json::from_str::<Value>(expected).unwrap()
+        );
+        fs::write(dir.join(format!("{profile}.json")), export.stdout).unwrap();
+    }
+    let mut last = None;
+    for (gate, code) in [("default-shift", 1), ("any", 1), ("none", 0)] {
+        let result = cli(
+            dir,
+            &[
+                "--baseline",
+                "legacy.json",
+                "--target",
+                "current.json",
+                "--fail-on",
+                gate,
+            ],
+        );
+        assert_eq!(
+            result.status.code(),
+            Some(code),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let bytes = fs::read(dir.join("report.json")).unwrap();
+        if let Some(before) = last {
+            assert_eq!(bytes, before);
+        }
+        last = Some(bytes);
+    }
+    let report: Value =
+        serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
+    assert_eq!(report["summary"]["default_shifted"], 1);
+    assert_eq!(report["summary"]["rule_diverged"], 0);
+    assert!(
+        fs::read_to_string(dir.join("report.html"))
+            .unwrap()
+            .contains("default_shifted")
+    );
+}
+
+#[test]
+fn rejects_duplicate_keys_and_output_overwriting_input_without_echoing_input() {
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    fs::write(
+        dir.join("target.json"),
+        include_bytes!("../fixtures/target.json"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("baseline.json"),
+        br#"{"apiKey":"fake-secret-value","apiKey":"other-fake-value"}"#,
+    )
+    .unwrap();
+    let result = cli(
+        dir,
+        &["--baseline", "baseline.json", "--target", "target.json"],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("fake-"));
+    assert!(!dir.join("report.json").exists());
+    let result = cli(
+        dir,
+        &[
+            "--baseline",
+            "baseline.json",
+            "--target",
+            "target.json",
+            "--out-json",
+            "target.json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(2));
+    assert_eq!(
+        fs::read(dir.join("target.json")).unwrap(),
+        include_bytes!("../fixtures/target.json")
+    );
+}

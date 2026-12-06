@@ -1,0 +1,151 @@
+use clap::{Parser, Subcommand, ValueEnum, error::ErrorKind};
+use config_replay::{adapters, canonicalize::Snapshot, diff, input, redact::Redactor, report};
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Gate {
+    DefaultShift,
+    Any,
+    None,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Adapter {
+    CloakdbDemo,
+    ExampleCli,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Profile {
+    Legacy,
+    Current,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Write a resolved snapshot for a demonstration adapter to stdout.
+    Export {
+        #[arg(long, value_enum)]
+        adapter: Adapter,
+        #[arg(long, value_enum)]
+        profile: Profile,
+        #[arg(long)]
+        input: PathBuf,
+    },
+}
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Compare effective configuration snapshots",
+    args_conflicts_with_subcommands = true
+)]
+struct Args {
+    #[arg(long)]
+    baseline: Option<PathBuf>,
+    #[arg(long)]
+    target: Option<PathBuf>,
+    #[arg(long, default_value = "report.json")]
+    out_json: PathBuf,
+    #[arg(long, default_value = "report.html")]
+    out_html: PathBuf,
+    #[arg(long)]
+    redact_path: Vec<String>,
+    #[arg(long, value_enum, default_value = "any")]
+    fail_on: Gate,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+fn read_snapshot(path: &std::path::Path) -> Result<Snapshot, &'static str> {
+    serde_json::from_value(input::read(path)?).map_err(|_| "invalid effective snapshot contract")
+}
+
+fn run(args: Args) -> Result<u8, &'static str> {
+    if let Some(Command::Export {
+        adapter,
+        profile,
+        input,
+    }) = args.command
+    {
+        let adapter = match adapter {
+            Adapter::CloakdbDemo => adapters::Adapter::CloakdbDemo,
+            Adapter::ExampleCli => adapters::Adapter::ExampleCli,
+        };
+        let profile = match profile {
+            Profile::Legacy => adapters::Profile::Legacy,
+            Profile::Current => adapters::Profile::Current,
+        };
+        let snapshot = adapters::export(adapter, profile, input::read(&input)?)?;
+        let mut output = io::stdout().lock();
+        serde_json::to_writer_pretty(&mut output, &snapshot)
+            .map_err(|_| "cannot write snapshot")?;
+        writeln!(output).map_err(|_| "cannot write snapshot")?;
+        return Ok(0);
+    }
+
+    let baseline = args
+        .baseline
+        .ok_or("--baseline and --target are required")?;
+    let target = args.target.ok_or("--baseline and --target are required")?;
+    let paths = [&*baseline, &*target];
+    let json_path = input::output_path(&args.out_json, &paths)
+        .map_err(|_| "unsafe or unavailable JSON output path")?;
+    let html_path = input::output_path(&args.out_html, &paths)
+        .map_err(|_| "unsafe or unavailable HTML output path")?;
+    if json_path == html_path
+        || (cfg!(windows)
+            && json_path
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&html_path.to_string_lossy()))
+    {
+        return Err("JSON and HTML output paths must differ");
+    }
+    let baseline_snapshot = read_snapshot(&baseline)?;
+    let target_snapshot = read_snapshot(&target)?;
+    let redactor = Redactor::new(&args.redact_path)?;
+    let result = diff::compare(baseline_snapshot, target_snapshot, &redactor)?;
+    let json = report::json(&result).map_err(|_| "cannot encode JSON report")?;
+    let html = report::html(&result).map_err(|_| "cannot encode HTML report")?;
+    report::write(&json_path, &json).map_err(|_| "cannot write JSON report")?;
+    report::write(&html_path, &html).map_err(|_| "cannot write HTML report")?;
+    let summary = result.summary;
+    let changed = summary.default_shifted + summary.rule_diverged + summary.redacted_changed;
+    eprintln!(
+        "Config Replay: {changed} changed, {} unchanged",
+        summary.unchanged
+    );
+    Ok(u8::from(match args.fail_on {
+        Gate::DefaultShift => summary.default_shifted > 0,
+        Gate::Any => changed > 0,
+        Gate::None => false,
+    }))
+}
+
+fn main() -> ExitCode {
+    let args = match Args::try_parse() {
+        Ok(args) => args,
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) =>
+        {
+            let _ = error.print();
+            return ExitCode::SUCCESS;
+        }
+        Err(_) => {
+            eprintln!("config-replay: invalid arguments; see --help");
+            return ExitCode::from(2);
+        }
+    };
+    match run(args) {
+        Ok(code) => ExitCode::from(code),
+        Err(reason) => {
+            eprintln!("config-replay: {reason}");
+            ExitCode::from(2)
+        }
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "adapter": "cloakdb-demo",
+  "settings": {
+    "unmatched_column": { "origin": "default", "value": "keep" }
+  },
+  "rules": [
+    { "id": "user_email", "priority": 10, "effect": { "action": "set_null" } }
+  ]
+}
