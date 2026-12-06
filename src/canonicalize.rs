@@ -2,21 +2,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     Default,
     Explicit,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setting {
     pub origin: Origin,
     pub value: Value,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     pub id: String,
@@ -24,7 +24,7 @@ pub struct Rule {
     pub effect: Value,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleOrder {
     #[default]
@@ -38,13 +38,47 @@ impl RuleOrder {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+/// How the producer wants its secrets found. Producers that know their
+/// settings (the importers) declare secret settings and turn off the
+/// field-name heuristic, which otherwise masks `password_encryption` or
+/// MySQL's `key_buffer_size`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Redaction {
+    #[serde(default = "yes")]
+    pub name_heuristic: bool,
+    #[serde(default)]
+    pub secret_settings: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Redaction {
+    fn default() -> Self {
+        Self {
+            name_heuristic: true,
+            secret_settings: Vec::new(),
+        }
+    }
+}
+
+impl Redaction {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
     pub version: u32,
     pub adapter: String,
     #[serde(default, skip_serializing_if = "RuleOrder::is_ordered")]
     pub rule_order: RuleOrder,
+    #[serde(default, skip_serializing_if = "Redaction::is_default")]
+    pub redaction: Redaction,
     pub settings: BTreeMap<String, Setting>,
     pub rules: Vec<Rule>,
 }

@@ -37,3 +37,9 @@ jobs:
           set -e
           test "$code" = 1
           test -s report.json && test -s report.html
+      - name: Upgrade notes regenerate from the real fixtures
+        if: runner.os == 'Linux'
+        run: |
+          cargo +stable build --locked --release --quiet
+          scripts/upgrade-notes.sh
+          git diff --exit-code docs/upgrades

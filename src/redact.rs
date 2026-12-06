@@ -2,9 +2,10 @@ use crate::canonicalize::{Entries, Path};
 use serde::Serialize;
 use serde_json::Value;
 
-#[derive(Default)]
 pub struct Redactor {
     paths: Vec<Path>,
+    declared: Vec<Path>,
+    heuristic: bool,
 }
 
 #[derive(Serialize)]
@@ -71,6 +72,16 @@ fn sensitive(name: &str) -> bool {
     )
 }
 
+impl Default for Redactor {
+    fn default() -> Self {
+        Self {
+            paths: Vec::new(),
+            declared: Vec::new(),
+            heuristic: true,
+        }
+    }
+}
+
 impl Redactor {
     pub fn new(pointers: &[String]) -> Result<Self, &'static str> {
         let mut paths = Vec::new();
@@ -101,12 +112,40 @@ impl Redactor {
             }
             paths.push(path);
         }
-        Ok(Self { paths })
+        Ok(Self {
+            paths,
+            declared: Vec::new(),
+            heuristic: true,
+        })
+    }
+
+    /// Apply the redaction hints of both snapshots: settings their producer
+    /// declares secret are masked, and the field-name heuristic stays on
+    /// unless both producers turned it off because they know their secrets.
+    pub fn with_hints(mut self, hints: &[&crate::canonicalize::Redaction]) -> Self {
+        self.heuristic = hints.iter().any(|hint| hint.name_heuristic);
+        for hint in hints {
+            for name in &hint.secret_settings {
+                let path = vec!["settings".to_owned(), name.clone()];
+                if !self.declared.contains(&path) {
+                    self.declared.push(path);
+                }
+            }
+        }
+        self
+    }
+
+    fn sensitive(&self, name: &str) -> bool {
+        self.heuristic && sensitive(name)
     }
 
     pub(crate) fn masks(&self, path: &[String]) -> bool {
-        path.iter().skip(1).any(|name| sensitive(name))
+        path.iter().skip(1).any(|name| self.sensitive(name))
             || self.paths.iter().any(|private| path.starts_with(private))
+            || self
+                .declared
+                .iter()
+                .any(|private| path.starts_with(private))
     }
 
     pub(crate) fn has_descendant(&self, path: &[String]) -> bool {
@@ -115,12 +154,12 @@ impl Redactor {
             .any(|private| private.len() > path.len() && private.starts_with(path))
     }
 
-    pub(crate) fn contains_secret_fields(value: &Value) -> bool {
+    pub(crate) fn contains_secret_fields(&self, value: &Value) -> bool {
         match value {
             Value::Object(fields) => fields
                 .iter()
-                .any(|(key, value)| sensitive(key) || Self::contains_secret_fields(value)),
-            Value::Array(items) => items.iter().any(Self::contains_secret_fields),
+                .any(|(key, value)| self.sensitive(key) || self.contains_secret_fields(value)),
+            Value::Array(items) => items.iter().any(|item| self.contains_secret_fields(item)),
             _ => false,
         }
     }

@@ -13,6 +13,11 @@ export its choices and classify inherited settings.
   markers and a change bit. Container rows carry only their shape.
 - **Report.** Serialize the same report to versioned JSON and a standalone
   HTML page. Escape displayed content and use per-file atomic replacement.
+- **Import.** Parse settings dumps of real software (PostgreSQL CSV,
+  MySQL TSV, key-value text), decide each setting's origin from the
+  product's own provenance column or from a defaults dump, canonicalise
+  units, neutralise host- and build-specific values and declare which
+  settings hold secrets.
 - **Adapters.** The demonstration exporters resolve settings in-process
   from a fixed legacy or current profile. Production integrations can
   supply snapshots directly, without teaching the comparison tool how

@@ -58,7 +58,7 @@ impl<'de> Deserialize<'de> for Unique {
     }
 }
 
-pub fn read(path: &Path) -> Result<Value, &'static str> {
+fn read_bytes(path: &Path) -> Result<Vec<u8>, &'static str> {
     if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Err("input must be a regular file");
     }
@@ -73,6 +73,16 @@ pub fn read(path: &Path) -> Result<Value, &'static str> {
     if bytes.len() > LIMIT {
         return Err("input exceeds 4 MiB");
     }
+    Ok(bytes)
+}
+
+/// Read a bounded local UTF-8 text file.
+pub fn read_text(path: &Path) -> Result<String, &'static str> {
+    String::from_utf8(read_bytes(path)?).map_err(|_| "input is not UTF-8")
+}
+
+pub fn read(path: &Path) -> Result<Value, &'static str> {
+    let bytes = read_bytes(path)?;
     serde_json::from_slice::<Unique>(&bytes)
         .map(|unique| unique.0)
         .map_err(|_| "invalid JSON or duplicate object keys")

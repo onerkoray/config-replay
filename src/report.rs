@@ -28,6 +28,8 @@ pub fn html(report: &Report) -> Result<String, serde_json::Error> {
             Status::DefaultShifted => "default_shifted",
             Status::RuleDiverged => "rule_diverged",
             Status::RedactedChanged => "redacted_changed",
+            Status::Introduced => "introduced",
+            Status::Removed => "removed",
         };
         let before = escape(&serde_json::to_string(&entry.before)?);
         let after = escape(&serde_json::to_string(&entry.after)?);
@@ -53,7 +55,7 @@ th,td {{text-align:left; padding:.6rem; border-bottom:1px solid #d7e0e8; overflo
 </style>
 <main>
 <h1>Config Replay report</h1>
-<p>{} · {} unchanged · {} default shifts · {} rule divergences · {} redacted changes</p>
+<p>{} · {} unchanged · {} default shifts · {} rule divergences · {} redacted changes · {} introduced · {} removed</p>
 <div class="table"><table>
 <thead><tr><th scope="col">Path</th><th scope="col">Result</th><th scope="col">Baseline</th><th scope="col">Target</th></tr></thead>
 <tbody>{rows}</tbody>
@@ -64,8 +66,105 @@ th,td {{text-align:left; padding:.6rem; border-bottom:1px solid #d7e0e8; overflo
         summary.unchanged,
         summary.default_shifted,
         summary.rule_diverged,
-        summary.redacted_changed
+        summary.redacted_changed,
+        summary.introduced,
+        summary.removed
     ))
+}
+
+fn md_cell(value: &str) -> String {
+    let text: String = value.chars().take(80).collect();
+    let text = if value.chars().count() > 80 {
+        format!("{text}…")
+    } else {
+        text
+    };
+    format!(
+        "`{}`",
+        text.replace('|', "\\|")
+            .replace('`', "'")
+            .replace(['\n', '\r'], " ")
+    )
+}
+
+fn md_preview(preview: &crate::redact::Preview) -> String {
+    use crate::redact::Preview;
+    match preview {
+        Preview::Missing => "—".into(),
+        Preview::Redacted => "*redacted*".into(),
+        Preview::Object => "*object*".into(),
+        Preview::Array => "*array*".into(),
+        Preview::Scalar(value) => md_cell(&match value {
+            serde_json::Value::String(s) => s.clone(),
+            other => other.to_string(),
+        }),
+    }
+}
+
+/// Changes only, grouped by result, for a pull-request comment or upgrade notes.
+pub fn markdown(report: &Report) -> String {
+    let s = &report.summary;
+    let mut out = format!(
+        "## Config Replay: {}\n\n{} default shifts · {} rule divergences · {} redacted changes · {} introduced · {} removed ({} set explicitly) · {} unchanged\n",
+        report.adapter,
+        s.default_shifted,
+        s.rule_diverged,
+        s.redacted_changed,
+        s.introduced,
+        s.removed,
+        s.removed_explicit,
+        s.unchanged
+    );
+    let groups = [
+        (
+            Status::DefaultShifted,
+            "Default shifts",
+            "Inherited values that changed: the configuration did not, the behavior did.",
+        ),
+        (Status::Removed, "Removed", "Present in the baseline only."),
+        (
+            Status::RuleDiverged,
+            "Rule divergences",
+            "Explicit values, rules, and shape changes.",
+        ),
+        (
+            Status::RedactedChanged,
+            "Redacted changes",
+            "Secret values that changed; values are not shown.",
+        ),
+        (
+            Status::Introduced,
+            "Introduced",
+            "Present in the target only.",
+        ),
+    ];
+    for (status, title, note) in groups {
+        let rows: Vec<_> = report
+            .entries
+            .iter()
+            .filter(|e| e.status == status)
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
+        out.push_str(&format!(
+            "\n### {title} ({})\n\n{note}\n\n| path | baseline | target |\n|---|---|---|\n",
+            rows.len()
+        ));
+        for entry in rows {
+            let origin = match (status, entry.before_origin) {
+                (Status::Removed, Some(crate::canonicalize::Origin::Explicit)) => " (explicit)",
+                _ => "",
+            };
+            out.push_str(&format!(
+                "| `{}`{origin} | {} | {} |\n",
+                entry.path.replace('|', "\\|"),
+                md_preview(&entry.before),
+                md_preview(&entry.after)
+            ));
+        }
+    }
+    out
 }
 
 pub fn write(path: &Path, content: &str) -> io::Result<()> {

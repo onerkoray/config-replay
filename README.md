@@ -6,6 +6,40 @@ Compare what two versions of an application actually do with the same
 configuration. A schema can accept a saved policy in both versions while a
 changed default silently alters behavior.
 
+An upgrade from MySQL 8.0 to 8.4 with an unchanged `my.cnf` turns off the
+adaptive hash index, stops change buffering, switches the flush method to
+`O_DIRECT` and multiplies `innodb_io_capacity` by fifty. None of it shows in
+a config-file diff. Config Replay compares the **effective** settings of
+both versions, separates what you set from what you inherited, and reports
+the inherited values that moved:
+
+```sh
+config-replay import --from mysql --input mysql-8.0.tsv > a.json
+config-replay import --from mysql --input mysql-8.4.tsv > b.json
+config-replay --baseline a.json --target b.json --fail-on upgrade \
+  --out-md notes.md --pin-out keep-8.0-defaults.cnf --pin-format mysql
+```
+
+| real upgrade (same explicit settings) | default shifts | notes | pin file |
+|---|---:|---|---|
+| PostgreSQL 13 → 17 | 8 | [notes](docs/upgrades/postgresql-13-to-17.md) | [pin](docs/upgrades/postgresql-13-to-17.pin) |
+| PostgreSQL 17 → 18 | 4 | [notes](docs/upgrades/postgresql-17-to-18.md) | [pin](docs/upgrades/postgresql-17-to-18.pin) |
+| MySQL 8.0 → 8.4 | 14 | [notes](docs/upgrades/mysql-8.0-to-8.4.md) | [pin](docs/upgrades/mysql-8.0-to-8.4.pin) |
+
+The dumps come from the official Docker images ([scripts/capture.sh](scripts/capture.sh));
+CI regenerates the notes from them on every change. Some defaults depend on
+the host (MySQL sizes `innodb_purge_threads` from the CPU count), so capture
+both versions on comparable machines.
+
+## How it compares
+
+| | sees inherited defaults | separates default from explicit | multi-version | output for CI |
+|---|---|---|---|---|
+| `diff` of config files | no | — | — | text |
+| [dyff](https://github.com/homeport/dyff), `jq` diffs | only what the files contain | no | — | text |
+| release notes, [postgresqlco.nf](https://postgresqlco.nf), [why-upgrade.depesz.com](https://why-upgrade.depesz.com) | per release, not for your configuration | — | yes | — |
+| **Config Replay** | yes, from the running software | yes, per setting | any two snapshots | JSON, HTML, Markdown, pin file, exit codes |
+
 ## Install locally
 
 Use a Rust toolchain that supports Edition 2024 and the locked dependencies.
@@ -49,6 +83,28 @@ cargo run --locked -- export --adapter cloakdb-demo --profile current --input fi
 `export` emits the full effective snapshot, which may contain secrets.
 Share only the redacted comparison reports after reviewing public fields.
 
+## Importers
+
+`config-replay import` reads a dump you produced (no subprocess, no network)
+and writes a snapshot to stdout.
+
+| `--from` | produce the input with | default vs explicit |
+|---|---|---|
+| `postgresql` | `psql -c "COPY (SELECT name, setting, unit, vartype, source FROM pg_settings ORDER BY name) TO STDOUT WITH CSV HEADER"` | `source` is `default` or `override` |
+| `mysql` | `mysql -B -e "SELECT v.VARIABLE_NAME, v.VARIABLE_VALUE, i.VARIABLE_SOURCE FROM performance_schema.global_variables v JOIN performance_schema.variables_info i USING (VARIABLE_NAME)"` | `VARIABLE_SOURCE` is `COMPILED` |
+| `key-value` | `sshd -T`, `sysctl -a`, `git config -l`, … plus `--defaults` with the same dump of an empty configuration | equal to the defaults dump |
+
+PostgreSQL values with units are canonicalised to the largest exact unit
+(`16384` × `8kB` → `128MB`), so a unit change between versions is not a
+value change. Host names, release numbers and data directories become
+`{hostname}`, `{version}` and `{data_directory}`. Version numbers and
+computed memory sizes are dropped. `--ignore NAME` (repeatable, `prefix*`
+allowed) leaves out noise such as `performance_schema_*`.
+
+`--pin-out FILE --pin-format postgresql|mysql|key-value` writes one line per
+shifted default that restores its baseline value. It is a review list, not
+advice: many new defaults are improvements.
+
 ## Snapshot contract
 
 The root holds `version: 1`, a public `adapter` identifier, a `settings`
@@ -72,6 +128,12 @@ An origin change on an otherwise equal value is ignored.
 | `default_shifted` | The value changed and was inherited from defaults in both snapshots. |
 | `rule_diverged` | A rule or another unmasked effective value changed, including additions and removals. |
 | `redacted_changed` | A secret value or subtree changed. This classification takes precedence over the origin. |
+| `introduced` | A setting exists only in the target. |
+| `removed` | A setting exists only in the baseline; the entry's `before_origin` says whether it was set explicitly. |
+
+A snapshot may carry `"redaction": {"name_heuristic": false, "secret_settings": [...]}`
+when its producer knows which settings hold secrets. The heuristic stays on
+unless both snapshots turn it off.
 
 ## Redaction and CI
 
@@ -86,14 +148,16 @@ Field names, IDs, and unmasked values remain visible. Treat key names and
 identifiers as public metadata. Mask the parent for objects with sensitive keys.
 
 Use `--out-json` and `--out-html` to write reports to separate files.
+`--out-md` adds a changes-only Markdown report.
 `--fail-on any` (default) fails on any change. `default-shift` fails on
-visible `default_shifted` findings. Use `any` when masked changes should
+visible `default_shifted` findings. `upgrade` also fails when a setting the
+baseline set explicitly no longer exists. Use `any` when masked changes should
 also block CI. `none` writes findings without failing the check.
 Exit codes are 0 for pass, 1 for findings matching the gate, and 2 for
 usage, input, or output errors. Reports count entries rather than domain
 events. Container shape entries and their children can both appear.
 
-Runtime operates on local files without network calls or subprocesses.
+Runtime, including `import`, operates on local files without network calls or subprocesses.
 Inputs are limited to 4 MiB each and reject duplicate JSON keys. Use the
 CLI on a stable workspace with ordinary user permissions. After fetching
 the locked dependencies, `cargo test --offline --locked` works offline.

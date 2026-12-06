@@ -1,0 +1,5 @@
+# postgresql.conf: keep the previous defaults (review each line)
+# data_checksums: chosen when the cluster is created (initdb --data-checksums / --no-data-checksums), not here
+effective_io_concurrency = 1
+log_connections = off
+maintenance_io_concurrency = 10
