@@ -20,16 +20,22 @@ config-replay --baseline a.json --target b.json --fail-on upgrade \
   --out-md notes.md --pin-out keep-8.0-defaults.cnf --pin-format mysql
 ```
 
-| real upgrade (same explicit settings) | default shifts | notes | pin file |
-|---|---:|---|---|
-| PostgreSQL 13 → 17 | 8 | [notes](docs/upgrades/postgresql-13-to-17.md) | [pin](docs/upgrades/postgresql-13-to-17.pin) |
-| PostgreSQL 17 → 18 | 4 | [notes](docs/upgrades/postgresql-17-to-18.md) | [pin](docs/upgrades/postgresql-17-to-18.pin) |
-| MySQL 8.0 → 8.4 | 14 | [notes](docs/upgrades/mysql-8.0-to-8.4.md) | [pin](docs/upgrades/mysql-8.0-to-8.4.pin) |
+| real upgrade (same explicit settings) | default shifts | for example | notes | pin file |
+|---|---:|---|---|---|
+| PostgreSQL 13 → 14 | 3 | `password_encryption` md5 → scram-sha-256, `checkpoint_completion_target` 0.5 → 0.9 | [notes](docs/upgrades/postgresql-13-to-14.md) | [pin](docs/upgrades/postgresql-13-to-14.pin) |
+| PostgreSQL 14 → 15 | 5 | `hash_mem_multiplier` 1 → 2, `log_checkpoints` on, `log_autovacuum_min_duration` 10min | [notes](docs/upgrades/postgresql-14-to-15.md) | [pin](docs/upgrades/postgresql-14-to-15.pin) |
+| PostgreSQL 15 → 16 | 0 | none: only new and removed settings | [notes](docs/upgrades/postgresql-15-to-16.md) | [pin](docs/upgrades/postgresql-15-to-16.pin) |
+| PostgreSQL 16 → 17 | 1 | `vacuum_buffer_usage_limit` 256kB → 2MB | [notes](docs/upgrades/postgresql-16-to-17.md) | [pin](docs/upgrades/postgresql-16-to-17.pin) |
+| PostgreSQL 17 → 18 | 4 | `data_checksums` on, `effective_io_concurrency` 1 → 16 | [notes](docs/upgrades/postgresql-17-to-18.md) | [pin](docs/upgrades/postgresql-17-to-18.pin) |
+| PostgreSQL 13 → 17 (one jump) | 8 | the four steps above, net | [notes](docs/upgrades/postgresql-13-to-17.md) | [pin](docs/upgrades/postgresql-13-to-17.pin) |
+| MySQL 8.0 → 8.4 | 14 | `innodb_flush_method` O_DIRECT, `innodb_io_capacity` 200 → 10000 | [notes](docs/upgrades/mysql-8.0-to-8.4.md) | [pin](docs/upgrades/mysql-8.0-to-8.4.pin) |
+| MySQL 8.4 → 9.7 | 10 | `gtid_mode` ON, `explain_format` TREE, `innodb_change_buffering` back to all | [notes](docs/upgrades/mysql-8.4-to-9.7.md) | [pin](docs/upgrades/mysql-8.4-to-9.7.pin) |
 
 The dumps come from the official Docker images ([scripts/capture.sh](scripts/capture.sh));
 CI regenerates the notes from them on every change. Some defaults depend on
-the host (MySQL sizes `innodb_purge_threads` from the CPU count), so capture
-both versions on comparable machines.
+the host (MySQL sizes `innodb_purge_threads` from the CPU count) or on other
+settings (MySQL 9 derives `back_log` from `max_connections`), so capture
+both versions on comparable machines with the same configuration.
 
 ## How it compares
 

@@ -336,11 +336,15 @@ fn mysql(text: &str) -> Result<BTreeMap<String, Setting>, String> {
         if matches!(
             key.as_str(),
             "version"
+                | "version_with_update"
                 | "innodb_version"
                 | "build_id"
                 | "server_uuid"
                 | "hostname"
                 | "version_comment"
+                // Replication state of this server, not configuration.
+                | "gtid_executed"
+                | "gtid_purged"
         ) {
             continue;
         }

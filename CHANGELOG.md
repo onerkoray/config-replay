@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Upgrade notes for every PostgreSQL step from 13 to 18 and for MySQL
+  8.4 → 9.7, from the official images. PostgreSQL 15 → 16 shifts no
+  default; MySQL 9.7 turns `gtid_mode` on and brings change buffering back.
+- The MySQL importer drops `version_with_update`, `gtid_executed` and
+  `gtid_purged`: build and replication state, not configuration.
+
 ## 0.2.0
 
 - **Import real software.** `config-replay import --from postgresql|mysql|key-value`

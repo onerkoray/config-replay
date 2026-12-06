@@ -1,6 +1,6 @@
 ## Config Replay: mysql
 
-14 default shifts · 1 rule divergences · 0 redacted changes · 5 introduced · 15 removed (0 set explicitly) · 584 unchanged
+14 default shifts · 1 rule divergences · 0 redacted changes · 4 introduced · 15 removed (0 set explicitly) · 582 unchanged
 
 ### Default shifts (14)
 
@@ -53,7 +53,7 @@ Explicit values, rules, and shape changes.
 |---|---|---|
 | `/settings/host_cache_size` | `178` | `0` |
 
-### Introduced (5)
+### Introduced (4)
 
 Present in the target only.
 
@@ -63,4 +63,3 @@ Present in the target only.
 | `/settings/restrict_fk_on_non_standard_key` | — | `ON` |
 | `/settings/set_operations_buffer_size` | — | `262144` |
 | `/settings/tls_certificates_enforced_validation` | — | `OFF` |
-| `/settings/version_with_update` | — | `8.4.13.1` |

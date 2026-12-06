@@ -1,0 +1,4 @@
+# postgresql.conf: keep the previous defaults (review each line)
+checkpoint_completion_target = 0.5
+password_encryption = 'md5'
+vacuum_cost_page_miss = 10
