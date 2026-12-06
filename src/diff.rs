@@ -11,6 +11,10 @@ pub enum Status {
     DefaultShifted,
     RuleDiverged,
     RedactedChanged,
+    /// A setting that exists only in the target (a new knob).
+    Introduced,
+    /// A setting that exists only in the baseline.
+    Removed,
 }
 
 #[derive(Serialize)]
@@ -19,6 +23,10 @@ pub struct Entry {
     pub status: Status,
     pub(crate) before: Preview,
     pub(crate) after: Preview,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before_origin: Option<Origin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_origin: Option<Origin>,
 }
 
 #[derive(Default, Serialize)]
@@ -27,6 +35,11 @@ pub struct Summary {
     pub default_shifted: usize,
     pub rule_diverged: usize,
     pub redacted_changed: usize,
+    pub introduced: usize,
+    pub removed: usize,
+    /// Removed settings that the baseline set explicitly: configuration
+    /// the target no longer has.
+    pub removed_explicit: usize,
 }
 
 #[derive(Serialize)]
@@ -53,7 +66,7 @@ pub fn compare(
     let after = target.canonicalize()?;
     redactor.validate(&before, &after)?;
     let mut report = Report {
-        version: 1,
+        version: 2,
         adapter,
         summary: Summary::default(),
         entries: Vec::new(),
@@ -61,8 +74,19 @@ pub fn compare(
     for path in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
         let old = before.get(path);
         let new = after.get(path);
-        let defaults = old.and_then(|item| item.0) == Some(Origin::Default)
-            && new.and_then(|item| item.0) == Some(Origin::Default);
+        let before_origin = old.and_then(|item| item.0);
+        let after_origin = new.and_then(|item| item.0);
+        let defaults =
+            before_origin == Some(Origin::Default) && after_origin == Some(Origin::Default);
+        let presence = match (path.first().map(String::as_str), old, new) {
+            (Some("settings"), None, Some(_)) => Some(Status::Introduced),
+            (Some("settings"), Some(_), None) => Some(Status::Removed),
+            _ => None,
+        };
+        if presence == Some(Status::Removed) && before_origin == Some(Origin::Explicit) {
+            report.summary.removed_explicit += 1;
+        }
+        let first = report.entries.len();
         compare_node(
             &mut report,
             redactor,
@@ -70,7 +94,12 @@ pub fn compare(
             old.map(|item| &item.1),
             new.map(|item| &item.1),
             defaults,
+            presence,
         );
+        if let Some(entry) = report.entries.get_mut(first) {
+            entry.before_origin = before_origin;
+            entry.after_origin = after_origin;
+        }
     }
     Ok(report)
 }
@@ -98,6 +127,7 @@ fn compare_node(
     before: Option<&Value>,
     after: Option<&Value>,
     defaults: bool,
+    presence: Option<Status>,
 ) {
     let scalar_present = [before, after]
         .into_iter()
@@ -109,7 +139,7 @@ fn compare_node(
                 || [before, after]
                     .into_iter()
                     .flatten()
-                    .any(Redactor::contains_secret_fields)));
+                    .any(|value| redactor.contains_secret_fields(value))));
     let (status, old, new) = if hidden {
         let (changed, old, new) = Redactor::hidden_pair(before, after);
         (
@@ -129,6 +159,8 @@ fn compare_node(
         };
         let status = if equal {
             Status::Unchanged
+        } else if let Some(presence) = presence {
+            presence
         } else if defaults {
             Status::DefaultShifted
         } else {
@@ -141,12 +173,16 @@ fn compare_node(
         Status::DefaultShifted => report.summary.default_shifted += 1,
         Status::RuleDiverged => report.summary.rule_diverged += 1,
         Status::RedactedChanged => report.summary.redacted_changed += 1,
+        Status::Introduced => report.summary.introduced += 1,
+        Status::Removed => report.summary.removed += 1,
     }
     report.entries.push(Entry {
         path: pointer(path),
         status,
         before: old,
         after: new,
+        before_origin: None,
+        after_origin: None,
     });
     if !hidden {
         for name in child_names(before)
@@ -157,7 +193,7 @@ fn compare_node(
             let old = child(before, &name);
             let new = child(after, &name);
             path.push(name);
-            compare_node(report, redactor, path, old, new, defaults);
+            compare_node(report, redactor, path, old, new, defaults, presence);
             path.pop();
         }
     }

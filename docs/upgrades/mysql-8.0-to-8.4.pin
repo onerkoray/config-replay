@@ -1,0 +1,16 @@
+# my.cnf: keep the previous defaults (review each line)
+[mysqld]
+group_replication_consistency = EVENTUAL
+innodb_adaptive_hash_index = ON
+innodb_buffer_pool_in_core_file = ON
+innodb_change_buffering = all
+innodb_doublewrite_pages = 4
+innodb_flush_method = fsync
+innodb_io_capacity = 200
+innodb_io_capacity_max = 2000
+innodb_log_buffer_size = 16777216
+innodb_purge_threads = 4
+innodb_use_fdatasync = OFF
+optimizer_switch = batched_key_access=off,block_nested_loop=on,condition_fanout_filter=on,derived_condition_pushdown=on,derived_merge=on,duplicateweedout=on,engine_condition_pushdown=on,firstmatch=on,hash_join=on,hypergraph_optimizer=off,index_condition_pushdown=on,index_merge=on,index_merge_intersection=on,index_merge_sort_union=on,index_merge_union=on,loosescan=on,materialization=on,mrr=on,mrr_cost_based=on,prefer_ordering_index=on,semijoin=on,skip_scan=on,subquery_materialization_cost_based=on,subquery_to_derived=off,use_index_extensions=on,use_invisible_indexes=off
+temptable_max_mmap = 1073741824
+temptable_use_mmap = ON

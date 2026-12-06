@@ -95,6 +95,7 @@ pub fn export(adapter: Adapter, profile: Profile, input: Value) -> Result<Snapsh
         version: 1,
         adapter: name.to_owned(),
         rule_order: Default::default(),
+        redaction: Default::default(),
         settings,
         rules,
     })

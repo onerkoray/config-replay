@@ -1,0 +1,9 @@
+# postgresql.conf: keep the previous defaults (review each line)
+checkpoint_completion_target = 0.5
+hash_mem_multiplier = 1.0
+log_autovacuum_min_duration = -1
+log_checkpoints = off
+password_encryption = 'md5'
+unix_socket_directories = '/var/run/postgresql'
+vacuum_cost_page_miss = 10
+wal_compression = off

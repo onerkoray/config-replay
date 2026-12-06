@@ -266,3 +266,234 @@ fn rejects_duplicate_keys_and_output_overwriting_input_without_echoing_input() {
         include_bytes!("../fixtures/target.json")
     );
 }
+
+fn import(dir: &Path, from: &str, fixture: &str, out: &str, extra: &[&str]) {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures/real")
+        .join(fixture);
+    let mut args = vec![
+        "import",
+        "--from",
+        from,
+        "--input",
+        source.to_str().unwrap(),
+    ];
+    args.extend_from_slice(extra);
+    let result = cli(dir, &args);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    fs::write(dir.join(out), result.stdout).unwrap();
+}
+
+#[test]
+fn postgresql_17_to_18_reports_real_default_shifts_and_pins_them() {
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    import(dir, "postgresql", "postgresql-17.csv", "a.json", &[]);
+    import(dir, "postgresql", "postgresql-18.csv", "b.json", &[]);
+    let args = [
+        "--baseline",
+        "a.json",
+        "--target",
+        "b.json",
+        "--fail-on",
+        "upgrade",
+        "--out-md",
+        "notes.md",
+        "--pin-out",
+        "keep.conf",
+        "--pin-format",
+        "postgresql",
+    ];
+    let result = cli(dir, &args);
+    assert_eq!(
+        result.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let report: Value =
+        serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
+    assert_eq!(report["version"], 2);
+    assert_eq!(report["summary"]["default_shifted"], 4);
+    assert_eq!(report["summary"]["redacted_changed"], 0);
+    assert_eq!(report["summary"]["removed"], 1);
+    let pins = fs::read_to_string(dir.join("keep.conf")).unwrap();
+    assert!(pins.contains("effective_io_concurrency = 1\n"), "{pins}");
+    assert!(pins.contains("maintenance_io_concurrency = 10\n"));
+    assert!(pins.contains("# data_checksums: chosen when the cluster is created"));
+    let notes = fs::read_to_string(dir.join("notes.md")).unwrap();
+    assert!(
+        notes.contains("| `/settings/ssl_ecdh_curve` | `prime256v1` | — |"),
+        "{notes}"
+    );
+    // Shared memory sizes and version numbers are not configuration.
+    assert!(!notes.contains("server_version") && !notes.contains("shared_memory_size"));
+}
+
+#[test]
+fn postgresql_13_to_17_shows_policy_settings_the_name_heuristic_would_hide() {
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    import(dir, "postgresql", "postgresql-13.csv", "a.json", &[]);
+    import(dir, "postgresql", "postgresql-17.csv", "b.json", &[]);
+    let result = cli(
+        dir,
+        &[
+            "--baseline",
+            "a.json",
+            "--target",
+            "b.json",
+            "--fail-on",
+            "none",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(0));
+    let report: Value =
+        serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
+    let entry = report["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["path"] == "/settings/password_encryption")
+        .unwrap();
+    assert_eq!(entry["status"], "default_shifted");
+    assert_eq!(entry["before"]["value"], "md5");
+    assert_eq!(entry["after"]["value"], "scram-sha-256");
+    assert_eq!(entry["before_origin"], "default");
+}
+
+#[test]
+fn mysql_8_0_to_8_4_flags_innodb_defaults_and_names_the_new_optimizer_flag() {
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    let ignore = ["--ignore", "performance_schema_*"];
+    import(dir, "mysql", "mysql-8.0.tsv", "a.json", &ignore);
+    import(dir, "mysql", "mysql-8.4.tsv", "b.json", &ignore);
+    let result = cli(
+        dir,
+        &[
+            "--baseline",
+            "a.json",
+            "--target",
+            "b.json",
+            "--fail-on",
+            "default-shift",
+            "--out-md",
+            "notes.md",
+            "--pin-out",
+            "my.cnf",
+            "--pin-format",
+            "mysql",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(1));
+    let report: Value =
+        serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
+    assert_eq!(report["summary"]["default_shifted"], 14);
+    let notes = fs::read_to_string(dir.join("notes.md")).unwrap();
+    assert!(notes.contains("| `/settings/innodb_flush_method` | `fsync` | `O_DIRECT` |"));
+    assert!(notes.contains("| `/settings/optimizer_switch/hash_set_operations` | — | `on` |"));
+    // Host names and release numbers are neutralised before comparison.
+    assert!(!notes.contains("`/settings/relay_log`") && !notes.contains("lc_messages_dir"));
+    // key_buffer_size is a size, not a key: the MySQL importer turns the
+    // name heuristic off.
+    assert!(notes.contains("0 redacted changes") && !notes.contains("*redacted*"));
+    let pins = fs::read_to_string(dir.join("my.cnf")).unwrap();
+    assert!(pins.contains("[mysqld]\n") && pins.contains("innodb_change_buffering = all\n"));
+    assert!(pins.contains("optimizer_switch = batched_key_access=off,"));
+}
+
+#[test]
+fn key_value_import_uses_a_defaults_dump_and_rejects_misuse() {
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    fs::write(
+        dir.join("defaults-old.txt"),
+        "port 22\nx11forwarding no\nciphers a,b\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("old.txt"),
+        "port 2222\nx11forwarding no\nciphers a,b\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("defaults-new.txt"),
+        "port 22\nx11forwarding no\nciphers b,c\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("new.txt"),
+        "port 2222\nx11forwarding no\nciphers b,c\n",
+    )
+    .unwrap();
+    for (input, defaults, out) in [
+        ("old.txt", "defaults-old.txt", "a.json"),
+        ("new.txt", "defaults-new.txt", "b.json"),
+    ] {
+        let result = cli(
+            dir,
+            &[
+                "import",
+                "--from",
+                "key-value",
+                "--input",
+                input,
+                "--defaults",
+                defaults,
+            ],
+        );
+        assert!(result.status.success());
+        fs::write(dir.join(out), result.stdout).unwrap();
+    }
+    let result = cli(
+        dir,
+        &[
+            "--baseline",
+            "a.json",
+            "--target",
+            "b.json",
+            "--fail-on",
+            "default-shift",
+            "--pin-out",
+            "keep.conf",
+            "--pin-format",
+            "key-value",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        fs::read_to_string(dir.join("keep.conf"))
+            .unwrap()
+            .contains("ciphers a,b\n")
+    );
+    let misuse = cli(
+        dir,
+        &[
+            "import",
+            "--from",
+            "postgresql",
+            "--input",
+            "old.txt",
+            "--defaults",
+            "old.txt",
+        ],
+    );
+    assert_eq!(misuse.status.code(), Some(2));
+    let same = cli(
+        dir,
+        &[
+            "--baseline",
+            "a.json",
+            "--target",
+            "b.json",
+            "--out-md",
+            "report.json",
+        ],
+    );
+    assert_eq!(same.status.code(), Some(2));
+}
