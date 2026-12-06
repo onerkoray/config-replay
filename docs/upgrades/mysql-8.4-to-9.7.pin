@@ -1,0 +1,12 @@
+# my.cnf: keep the previous defaults (review each line)
+[mysqld]
+back_log = 50
+binlog_transaction_dependency_history_size = 25000
+caching_sha2_password_digest_rounds = 5000
+enforce_gtid_consistency = OFF
+explain_format = TRADITIONAL
+explain_json_format_version = 1
+gtid_mode = OFF
+innodb_change_buffer_max_size = 25
+innodb_change_buffering = none
+innodb_log_writer_threads = ON

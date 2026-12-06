@@ -13,6 +13,8 @@ run() { # from baseline target source slug [import options]
   "$bin" --baseline "$work/a.json" --target "$work/b.json" --out-json "$work/r.json" --out-html "$work/r.html" \
     --out-md "docs/upgrades/$slug.md" --pin-out "docs/upgrades/$slug.pin" --pin-format "$from" --fail-on none
 }
-run postgresql postgresql-13.csv postgresql-17.csv postgresql-13-to-17
-run postgresql postgresql-17.csv postgresql-18.csv postgresql-17-to-18
+for pair in 13:14 14:15 15:16 16:17 17:18 13:17; do
+  run postgresql "postgresql-${pair%:*}.csv" "postgresql-${pair#*:}.csv" "postgresql-${pair%:*}-to-${pair#*:}"
+done
 run mysql mysql-8.0.tsv mysql-8.4.tsv mysql-8.0-to-8.4 --ignore 'performance_schema_*'
+run mysql mysql-8.4.tsv mysql-9.7.tsv mysql-8.4-to-9.7 --ignore 'performance_schema_*'

@@ -1,0 +1,2 @@
+# postgresql.conf: keep the previous defaults (review each line)
+vacuum_buffer_usage_limit = '256kB'

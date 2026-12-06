@@ -8,7 +8,7 @@ set -euo pipefail
 out=${1:-fixtures/real}
 mkdir -p "$out"
 pg_query="COPY (SELECT name, setting, unit, vartype, source FROM pg_settings ORDER BY name) TO STDOUT WITH CSV HEADER"
-for v in 13 17 18; do
+for v in 13 14 15 16 17 18; do
   name=config-replay-pg$v
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" -e POSTGRES_PASSWORD=x "postgres:$v-alpine" \
@@ -19,7 +19,7 @@ for v in 13 17 18; do
   docker rm -f "$name" >/dev/null
 done
 my_query="SELECT v.VARIABLE_NAME, v.VARIABLE_VALUE, i.VARIABLE_SOURCE FROM performance_schema.global_variables v JOIN performance_schema.variables_info i USING (VARIABLE_NAME) ORDER BY 1"
-for v in 8.0 8.4; do
+for v in 8.0 8.4 9.7; do
   name=config-replay-mysql${v/./}
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" -e MYSQL_ROOT_PASSWORD=x "mysql:$v" \
