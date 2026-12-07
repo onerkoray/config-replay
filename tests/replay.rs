@@ -497,3 +497,67 @@ fn key_value_import_uses_a_defaults_dump_and_rejects_misuse() {
     );
     assert_eq!(same.status.code(), Some(2));
 }
+
+#[test]
+fn mariadb_10_11_to_11_4_reports_the_new_default_collation() {
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    let ignore = ["--ignore", "performance_schema_*"];
+    import(dir, "mariadb", "mariadb-10.11.tsv", "a.json", &ignore);
+    import(dir, "mariadb", "mariadb-11.4.tsv", "b.json", &ignore);
+    let args = [
+        "--baseline",
+        "a.json",
+        "--target",
+        "b.json",
+        "--fail-on",
+        "upgrade",
+        "--pin-out",
+        "keep.cnf",
+        "--pin-format",
+        "mariadb",
+    ];
+    let result = cli(dir, &args);
+    assert_eq!(
+        result.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let snapshot: Value = serde_json::from_slice(&fs::read(dir.join("b.json")).unwrap()).unwrap();
+    let settings = &snapshot["settings"];
+    // Volatile build and replication state is dropped; names are lower case.
+    for gone in [
+        "version",
+        "hostname",
+        "server_uid",
+        "gtid_binlog_state",
+        "VERSION",
+    ] {
+        assert!(settings.get(gone).is_none(), "{gone}");
+    }
+    assert_eq!(settings["max_connections"]["origin"], "explicit");
+    // Sized by the server, not chosen by the operator.
+    assert_eq!(settings["thread_cache_size"]["origin"], "default");
+    assert_eq!(
+        settings["character_set_collations"]["value"]["utf8mb4"],
+        "utf8mb4_uca1400_ai_ci"
+    );
+    let report: Value =
+        serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
+    assert_eq!(report["summary"]["default_shifted"], 12);
+    let pins = fs::read_to_string(dir.join("keep.cnf")).unwrap();
+    assert!(
+        pins.starts_with("# my.cnf: keep the previous defaults (review each line)\n[mariadb]\n"),
+        "{pins}"
+    );
+    assert!(
+        pins.contains("collation_server = utf8mb4_general_ci\n"),
+        "{pins}"
+    );
+    assert!(pins.contains("# have_ssl: read-only"), "{pins}");
+    assert!(
+        pins.contains("# character_sets_dir: a path of this installation, not pinned\n"),
+        "{pins}"
+    );
+}

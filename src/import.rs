@@ -8,6 +8,7 @@
 //! |---|---|---|
 //! | `postgresql` | `COPY (SELECT name, setting, unit, vartype, source FROM pg_settings) TO STDOUT WITH CSV HEADER` | `source`: `default`/`override` vs the rest |
 //! | `mysql` | `mysql -B -e "SELECT v.VARIABLE_NAME, v.VARIABLE_VALUE, i.VARIABLE_SOURCE FROM performance_schema.global_variables v JOIN performance_schema.variables_info i USING (VARIABLE_NAME)"` | `VARIABLE_SOURCE`: `COMPILED` vs the rest |
+//! | `mariadb` | `mariadb -B -e "SELECT VARIABLE_NAME, GLOBAL_VALUE, GLOBAL_VALUE_ORIGIN FROM information_schema.SYSTEM_VARIABLES WHERE VARIABLE_SCOPE <> 'SESSION ONLY'"` | `GLOBAL_VALUE_ORIGIN`: `COMPILE-TIME` and `AUTO` (sized by the server) vs the rest |
 //! | `key-value` | `sshd -T`, `sysctl -a`, `git config -l`, … | equality with a second dump taken with an empty configuration (`--defaults`) |
 //!
 //! Values that differ on every host or build (versions, host names, UUIDs,
@@ -22,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Source {
     Postgresql,
     Mysql,
+    Mariadb,
     KeyValue,
 }
 
@@ -30,6 +32,7 @@ impl Source {
         match self {
             Self::Postgresql => "postgresql",
             Self::Mysql => "mysql",
+            Self::Mariadb => "mariadb",
             Self::KeyValue => "key-value",
         }
     }
@@ -46,6 +49,7 @@ pub fn import(source: Source, text: &str, options: &Options<'_>) -> Result<Snaps
     let settings = match source {
         Source::Postgresql => postgresql(text)?,
         Source::Mysql => mysql(text)?,
+        Source::Mariadb => mariadb(text)?,
         Source::KeyValue => key_value(text, options.defaults)?,
     };
     let ignored = |name: &str| {
@@ -68,8 +72,8 @@ pub fn import(source: Source, text: &str, options: &Options<'_>) -> Result<Snaps
                 name_heuristic: false,
                 secret_settings: vec!["primary_conninfo".into(), "ssl_passphrase_command".into()],
             },
-            // performance_schema exposes no credentials.
-            Source::Mysql => Redaction {
+            // Neither system-variable view exposes credentials.
+            Source::Mysql | Source::Mariadb => Redaction {
                 name_heuristic: false,
                 secret_settings: Vec::new(),
             },
@@ -301,6 +305,58 @@ fn mysql_unescape(value: &str) -> String {
 }
 
 fn mysql(text: &str) -> Result<BTreeMap<String, Setting>, String> {
+    system_variables(
+        text,
+        ["VARIABLE_NAME", "VARIABLE_VALUE", "VARIABLE_SOURCE"],
+        &["COMPILED"],
+        &[
+            "version",
+            "version_with_update",
+            "innodb_version",
+            "build_id",
+            "server_uuid",
+            "hostname",
+            "version_comment",
+            // Replication state of this server, not configuration.
+            "gtid_executed",
+            "gtid_purged",
+        ],
+    )
+}
+
+fn mariadb(text: &str) -> Result<BTreeMap<String, Setting>, String> {
+    system_variables(
+        text,
+        ["VARIABLE_NAME", "GLOBAL_VALUE", "GLOBAL_VALUE_ORIGIN"],
+        // AUTO: sized by the server from the host or other settings, not
+        // chosen by the operator.
+        &["COMPILE-TIME", "AUTO"],
+        &[
+            "version",
+            "version_comment",
+            "version_source_revision",
+            "version_ssl_library",
+            "innodb_version",
+            "wsrep_patch_version",
+            "server_uid",
+            "hostname",
+            // Replication state of this server, not configuration.
+            "gtid_binlog_pos",
+            "gtid_binlog_state",
+            "gtid_current_pos",
+            "gtid_slave_pos",
+        ],
+    )
+}
+
+/// MySQL and MariaDB print the same shape: name, value, origin, tab
+/// separated with backslash escapes, names in either case.
+fn system_variables(
+    text: &str,
+    wanted: [&str; 3],
+    default_origins: &[&str],
+    volatile: &[&str],
+) -> Result<BTreeMap<String, Setting>, String> {
     let mut lines = text.lines().filter(|line| !line.is_empty());
     let header: Vec<String> = lines
         .next()
@@ -308,10 +364,7 @@ fn mysql(text: &str) -> Result<BTreeMap<String, Setting>, String> {
         .split('\t')
         .map(str::to_owned)
         .collect();
-    let [name, value, source] = columns(
-        &header,
-        &["VARIABLE_NAME", "VARIABLE_VALUE", "VARIABLE_SOURCE"],
-    )?[..] else {
+    let [name, value, source] = columns(&header, &wanted)?[..] else {
         unreachable!()
     };
     let rows: Vec<Vec<String>> = lines
@@ -320,7 +373,7 @@ fn mysql(text: &str) -> Result<BTreeMap<String, Setting>, String> {
     let field = |row: &[String], index: usize| row.get(index).cloned().unwrap_or_default();
     let lookup = |key: &str| {
         rows.iter()
-            .find(|row| field(row, name) == key)
+            .find(|row| field(row, name).eq_ignore_ascii_case(key))
             .map(|row| field(row, value))
             .filter(|v| !v.is_empty())
     };
@@ -333,19 +386,7 @@ fn mysql(text: &str) -> Result<BTreeMap<String, Setting>, String> {
     let mut settings = BTreeMap::new();
     for row in &rows {
         let key = field(row, name).to_ascii_lowercase();
-        if matches!(
-            key.as_str(),
-            "version"
-                | "version_with_update"
-                | "innodb_version"
-                | "build_id"
-                | "server_uuid"
-                | "hostname"
-                | "version_comment"
-                // Replication state of this server, not configuration.
-                | "gtid_executed"
-                | "gtid_purged"
-        ) {
+        if volatile.contains(&key.as_str()) {
             continue;
         }
         let mut raw = field(row, value);
@@ -357,16 +398,17 @@ fn mysql(text: &str) -> Result<BTreeMap<String, Setting>, String> {
         {
             raw = raw.replace(release.as_str(), "{version}");
         }
-        let origin = match field(row, source).as_str() {
-            "COMPILED" => Origin::Default,
-            _ => Origin::Explicit,
+        let origin = if default_origins.contains(&field(row, source).as_str()) {
+            Origin::Default
+        } else {
+            Origin::Explicit
         };
-        insert(
-            &mut settings,
-            &key,
-            flags(&raw).unwrap_or(json!(raw)),
-            origin,
-        )?;
+        let value = if FLAG_LISTS.contains(&key.as_str()) && !raw.is_empty() {
+            flag_map(&raw).map(Value::Object)
+        } else {
+            flags(&raw)
+        };
+        insert(&mut settings, &key, value.unwrap_or(json!(raw)), origin)?;
     }
     Ok(settings)
 }
@@ -374,6 +416,21 @@ fn mysql(text: &str) -> Result<BTreeMap<String, Setting>, String> {
 /// `optimizer_switch`-style `name=value,name=value` lists become objects,
 /// so a report names the one flag that changed.
 fn flags(raw: &str) -> Option<Value> {
+    flag_map(raw)
+        .filter(|map| map.len() >= 2)
+        .map(Value::Object)
+}
+
+/// Variables that are always `name=value` lists, even with one entry
+/// (MariaDB's `character_set_collations` holds one pair by default in
+/// 11.4 and five in 11.8).
+const FLAG_LISTS: &[&str] = &[
+    "optimizer_switch",
+    "optimizer_trace",
+    "character_set_collations",
+];
+
+fn flag_map(raw: &str) -> Option<serde_json::Map<String, Value>> {
     let mut map = serde_json::Map::new();
     for part in raw.split(',') {
         let (name, value) = part.split_once('=')?;
@@ -383,7 +440,7 @@ fn flags(raw: &str) -> Option<Value> {
             return None;
         }
     }
-    (map.len() >= 2).then_some(Value::Object(map))
+    Some(map)
 }
 
 /// `key value`, `key = value` or `key=value`, one per line; `#` comments.
@@ -461,12 +518,22 @@ pub fn pins(source: Source, shifted: &BTreeMap<String, Value>) -> String {
                 out.push('\n');
             }
         }
-        Source::Mysql => {
-            out.push_str("# my.cnf: keep the previous defaults (review each line)\n[mysqld]\n");
+        Source::Mysql | Source::Mariadb => {
+            out.push_str(if source == Source::Mysql {
+                "# my.cnf: keep the previous defaults (review each line)\n[mysqld]\n"
+            } else {
+                "# my.cnf: keep the previous defaults (review each line)\n[mariadb]\n"
+            });
             for name in names {
                 match &shifted[name] {
+                    _ if name.starts_with("have_") => out.push_str(&format!(
+                        "# {name}: read-only, reports what the build supports\n"
+                    )),
                     Value::String(s) if s.contains('{') => out.push_str(&format!(
                         "# {name}: host- or version-specific, not pinned\n"
+                    )),
+                    Value::String(s) if s.starts_with('/') => out.push_str(&format!(
+                        "# {name}: a path of this installation, not pinned\n"
                     )),
                     Value::String(s) if s.is_empty() => out.push_str(&format!("{name} = ''\n")),
                     Value::String(s) => out.push_str(&format!("{name} = {s}\n")),

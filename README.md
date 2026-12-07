@@ -29,6 +29,10 @@ config-replay --baseline a.json --target b.json --fail-on upgrade \
 | PostgreSQL 17 → 18 | 4 | `data_checksums` on, `effective_io_concurrency` 1 → 16 | [notes](docs/upgrades/postgresql-17-to-18.md) | [pin](docs/upgrades/postgresql-17-to-18.pin) |
 | PostgreSQL 13 → 17 (one jump) | 8 | the four steps above, net | [notes](docs/upgrades/postgresql-13-to-17.md) | [pin](docs/upgrades/postgresql-13-to-17.pin) |
 | MySQL 8.0 → 8.4 | 14 | `innodb_flush_method` O_DIRECT, `innodb_io_capacity` 200 → 10000 | [notes](docs/upgrades/mysql-8.0-to-8.4.md) | [pin](docs/upgrades/mysql-8.0-to-8.4.pin) |
+| MariaDB 10.6 → 10.11 | 6 | `explicit_defaults_for_timestamp` ON, `innodb_use_native_aio` ON, `optimizer_prune_level` 1 → 2 | [notes](docs/upgrades/mariadb-10.6-to-10.11.md) | [pin](docs/upgrades/mariadb-10.6-to-10.11.pin) |
+| MariaDB 10.11 → 11.4 | 12 | `collation_server` utf8mb4_general_ci → utf8mb4_uca1400_ai_ci, `innodb_undo_tablespaces` 0 → 3, `histogram_type` JSON_HB | [notes](docs/upgrades/mariadb-10.11-to-11.4.md) | [pin](docs/upgrades/mariadb-10.11-to-11.4.pin) |
+| MariaDB 11.4 → 11.8 | 7 | `innodb_snapshot_isolation` ON, `optimizer_switch` cset_narrowing on | [notes](docs/upgrades/mariadb-11.4-to-11.8.md) | [pin](docs/upgrades/mariadb-11.4-to-11.8.pin) |
+| MariaDB 10.6 → 11.4 (one jump) | 18 | the two LTS steps above, net | [notes](docs/upgrades/mariadb-10.6-to-11.4.md) | [pin](docs/upgrades/mariadb-10.6-to-11.4.pin) |
 | MySQL 8.4 → 9.7 | 10 | `gtid_mode` ON, `explain_format` TREE, `innodb_change_buffering` back to all | [notes](docs/upgrades/mysql-8.4-to-9.7.md) | [pin](docs/upgrades/mysql-8.4-to-9.7.pin) |
 
 The dumps come from the official Docker images ([scripts/capture.sh](scripts/capture.sh));
@@ -98,6 +102,7 @@ and writes a snapshot to stdout.
 |---|---|---|
 | `postgresql` | `psql -c "COPY (SELECT name, setting, unit, vartype, source FROM pg_settings ORDER BY name) TO STDOUT WITH CSV HEADER"` | `source` is `default` or `override` |
 | `mysql` | `mysql -B -e "SELECT v.VARIABLE_NAME, v.VARIABLE_VALUE, i.VARIABLE_SOURCE FROM performance_schema.global_variables v JOIN performance_schema.variables_info i USING (VARIABLE_NAME)"` | `VARIABLE_SOURCE` is `COMPILED` |
+| `mariadb` | `mariadb -B -e "SELECT VARIABLE_NAME, GLOBAL_VALUE, GLOBAL_VALUE_ORIGIN FROM information_schema.SYSTEM_VARIABLES WHERE VARIABLE_SCOPE <> 'SESSION ONLY'"` | `GLOBAL_VALUE_ORIGIN` is `COMPILE-TIME`, or `AUTO` (sized by the server) |
 | `key-value` | `sshd -T`, `sysctl -a`, `git config -l`, … plus `--defaults` with the same dump of an empty configuration | equal to the defaults dump |
 
 PostgreSQL values with units are canonicalised to the largest exact unit
