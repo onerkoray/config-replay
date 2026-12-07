@@ -20,6 +20,7 @@ enum Gate {
 enum Source {
     Postgresql,
     Mysql,
+    Mariadb,
     KeyValue,
 }
 
@@ -28,6 +29,7 @@ impl From<Source> for import::Source {
         match source {
             Source::Postgresql => Self::Postgresql,
             Source::Mysql => Self::Mysql,
+            Source::Mariadb => Self::Mariadb,
             Source::KeyValue => Self::KeyValue,
         }
     }

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **MariaDB importer** (`--from mariadb`, `--pin-format mariadb`) reads
+  `information_schema.SYSTEM_VARIABLES`; `COMPILE-TIME` and server-sized
+  `AUTO` values count as defaults. Build, host and replication-state
+  variables are dropped. Upgrade notes for the LTS line 10.6 → 10.11 →
+  11.4 and 11.4 → 11.8 from the official images: 11.4 changes the default
+  collation from `utf8mb4_general_ci` to `utf8mb4_uca1400_ai_ci`, 11.8
+  turns on `innodb_snapshot_isolation`.
+- `character_set_collations` and `optimizer_trace` are flag lists even with
+  one entry, so adding a pair reads as one shifted flag.
+- Pin files leave out read-only `have_*` variables and installation paths.
+
 - Upgrade notes for every PostgreSQL step from 13 to 18 and for MySQL
   8.4 → 9.7, from the official images. PostgreSQL 15 → 16 shifts no
   default; MySQL 9.7 turns `gtid_mode` on and brings change buffering back.

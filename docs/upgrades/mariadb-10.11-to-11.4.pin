@@ -1,0 +1,12 @@
+# my.cnf: keep the previous defaults (review each line)
+[mariadb]
+# character_sets_dir: a path of this installation, not pinned
+collation_connection = utf8mb4_general_ci
+collation_database = utf8mb4_general_ci
+collation_server = utf8mb4_general_ci
+# have_ssl: read-only, reports what the build supports
+histogram_type = DOUBLE_PREC_HB
+innodb_undo_tablespaces = 0
+optimizer_adjust_secondary_key_costs = fix_reuse_range_for_ref,fix_card_multiplier
+optimizer_switch = condition_pushdown_for_derived=on,condition_pushdown_for_subquery=on,condition_pushdown_from_having=on,cset_narrowing=off,derived_merge=on,derived_with_keys=on,engine_condition_pushdown=off,exists_to_in=on,extended_keys=on,firstmatch=on,hash_join_cardinality=off,in_to_exists=on,index_condition_pushdown=on,index_merge=on,index_merge_intersection=on,index_merge_sort_intersection=off,index_merge_sort_union=on,index_merge_union=on,join_cache_bka=on,join_cache_hashed=on,join_cache_incremental=on,loosescan=on,materialization=on,mrr=off,mrr_cost_based=off,mrr_sort_keys=off,not_null_range_scan=off,optimize_join_buffer_size=on,orderby_uses_equalities=on,outer_join_with_cache=on,partial_match_rowid_merge=on,partial_match_table_scan=on,rowid_filter=on,semijoin=on,semijoin_with_cache=on,split_materialized=on,subquery_cache=on,table_elimination=on
+session_track_system_variables = autocommit,character_set_client,character_set_connection,character_set_results,time_zone

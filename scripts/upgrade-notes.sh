@@ -18,3 +18,6 @@ for pair in 13:14 14:15 15:16 16:17 17:18 13:17; do
 done
 run mysql mysql-8.0.tsv mysql-8.4.tsv mysql-8.0-to-8.4 --ignore 'performance_schema_*'
 run mysql mysql-8.4.tsv mysql-9.7.tsv mysql-8.4-to-9.7 --ignore 'performance_schema_*'
+for pair in 10.6:10.11 10.11:11.4 11.4:11.8 10.6:11.4; do
+  run mariadb "mariadb-${pair%:*}.tsv" "mariadb-${pair#*:}.tsv" "mariadb-${pair%:*}-to-${pair#*:}" --ignore 'performance_schema_*'
+done

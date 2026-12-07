@@ -28,3 +28,13 @@ for v in 8.0 8.4 9.7; do
   docker exec "$name" mysql -uroot -px -B -e "$my_query" 2>/dev/null > "$out/mysql-$v.tsv"
   docker rm -f "$name" >/dev/null
 done
+maria_query="SELECT VARIABLE_NAME, GLOBAL_VALUE, GLOBAL_VALUE_ORIGIN FROM information_schema.SYSTEM_VARIABLES WHERE VARIABLE_SCOPE <> 'SESSION ONLY' ORDER BY 1"
+for v in 10.6 10.11 11.4 11.8; do
+  name=config-replay-mariadb${v/./}
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$name" -e MARIADB_ROOT_PASSWORD=x "mariadb:$v" \
+    --max-connections=50 --innodb-buffer-pool-size=256M >/dev/null
+  until docker exec "$name" mariadb -uroot -px -B -e "SELECT 1" >/dev/null 2>&1; do sleep 2; done
+  docker exec "$name" mariadb -uroot -px -B -e "$maria_query" 2>/dev/null > "$out/mariadb-$v.tsv"
+  docker rm -f "$name" >/dev/null
+done

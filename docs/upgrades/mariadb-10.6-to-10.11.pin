@@ -1,0 +1,8 @@
+# my.cnf: keep the previous defaults (review each line)
+[mariadb]
+explicit_defaults_for_timestamp = OFF
+innodb_buffer_pool_chunk_size = 134217728
+innodb_log_write_ahead_size = 8192
+innodb_prefix_index_cluster_optimization = OFF
+innodb_use_native_aio = OFF
+optimizer_prune_level = 1
