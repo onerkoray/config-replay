@@ -20,6 +20,8 @@ config-replay --baseline a.json --target b.json --fail-on upgrade \
   --out-md notes.md --pin-out keep-8.0-defaults.cnf --pin-format mysql
 ```
 
+**In the browser:** `web/` is a page that runs the same Rust code as WebAssembly. Pick PostgreSQL 13–18, MySQL 8.0–9.7 or MariaDB 10.6–11.8 and any two versions, or load two exports of your own servers; it lists every moved default, removed and new setting, and downloads the notes and the pin file. `.github/workflows/pages.yml` builds it, checks that it reproduces the committed notes and pin files, and publishes it with GitHub Pages.
+
 | real upgrade (same explicit settings) | default shifts | for example | notes | pin file |
 |---|---:|---|---|---|
 | PostgreSQL 13 → 14 | 3 | `password_encryption` md5 → scram-sha-256, `checkpoint_completion_target` 0.5 → 0.9 | [notes](docs/upgrades/postgresql-13-to-14.md) | [pin](docs/upgrades/postgresql-13-to-14.pin) |
