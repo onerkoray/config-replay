@@ -4,3 +4,5 @@
 /.release/
 /report.json
 /report.html
+/web/pkg/
+/web/wasm/target/

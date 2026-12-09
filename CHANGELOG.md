@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Browser page** (`web/`): the Config Replay engine compiled to WebAssembly (`web/wasm`, `replay(engine, baseline, target, ignore)`). Any two of the captured PostgreSQL, MySQL and MariaDB versions, or two exports of your own servers (read on the device); moved defaults, removed and new settings with filters, the CI gate's verdict, the pin line per setting, and the notes, pin file and JSON report to download. A smoke test checks that the page reproduces the committed `docs/upgrades` notes and pin files.
+- `config_replay::VERSION`.
 - **MariaDB importer** (`--from mariadb`, `--pin-format mariadb`) reads
   `information_schema.SYSTEM_VARIABLES`; `COMPILE-TIME` and server-sized
   `AUTO` values count as defaults. Build, host and replication-state
