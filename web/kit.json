@@ -1,0 +1,10 @@
+{
+  "id": "config-replay",
+  "title": "Config Replay · what an upgrade changes when your config does not",
+  "description": "Compare the effective settings of two PostgreSQL, MySQL or MariaDB versions: the inherited defaults that moved, the settings that went away, a pin file to keep the old behavior. Runs in your browser.",
+  "tagline": "what an upgrade changes when your config does not",
+  "note": "<span id=\"version\"></span> · Exports are read on this device. The bundled exports come from the official Docker images, every version started with the same explicit settings, captured by <a href=\"https://github.com/onerkoray/config-replay/blob/main/scripts/capture.sh\">scripts/capture.sh</a>.",
+  "repo": "onerkoray/config-replay",
+  "licence": "MIT",
+  "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+}
