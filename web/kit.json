@@ -6,5 +6,6 @@
   "note": "<span id=\"version\"></span> · Exports are read on this device. The bundled exports come from the official Docker images, every version started with the same explicit settings, captured by <a href=\"https://github.com/onerkoray/config-replay/blob/main/scripts/capture.sh\">scripts/capture.sh</a>.",
   "repo": "onerkoray/config-replay",
   "licence": "MIT",
+  "logo": "../brand/logo.svg",
   "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
 }
