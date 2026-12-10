@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- The page follows the korayoner.dev site kit (scripts/kit/): one head with canonical address, theme colours, a favicon set (SVG, ICO, 96 px PNG, touch icon) and a social card (og.png); the family logo tile; a footer with the licence, the source and the other projects. CI checks that the page still matches the kit.
+
 - **Browser page** (`web/`): the Config Replay engine compiled to WebAssembly (`web/wasm`, `replay(engine, baseline, target, ignore)`). Any two of the captured PostgreSQL, MySQL and MariaDB versions, or two exports of your own servers (read on the device); moved defaults, removed and new settings with filters, the CI gate's verdict, the pin line per setting, and the notes, pin file and JSON report to download. A smoke test checks that the page reproduces the committed `docs/upgrades` notes and pin files.
 - `config_replay::VERSION`.
 - **MariaDB importer** (`--from mariadb`, `--pin-format mariadb`) reads

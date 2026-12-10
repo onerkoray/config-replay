@@ -1,5 +1,8 @@
 # Config Replay
 
+<!-- project-logo -->
+<img src="brand/logo.svg" alt="Config Replay logo" width="72">
+
 [![CI](https://github.com/onerkoray/config-replay/actions/workflows/ci.yml/badge.svg)](https://github.com/onerkoray/config-replay/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Compare what two versions of an application actually do with the same
