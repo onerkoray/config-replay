@@ -2,7 +2,7 @@
 name = "config-replay"
 version = "0.2.0"
 edition = "2024"
-publish = false
+homepage = "https://config-replay.korayoner.dev/"
 license = "MIT"
 repository = "https://github.com/onerkoray/config-replay"
 description = "Compare effective configuration snapshots across application versions"
