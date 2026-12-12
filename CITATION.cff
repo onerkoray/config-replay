@@ -7,5 +7,6 @@ authors:
     given-names: "Koray"
     orcid: "https://orcid.org/0009-0005-8730-3577"
 repository-code: "https://github.com/onerkoray/config-replay"
+url: "https://config-replay.korayoner.dev/"
 license: MIT
 abstract: "Offline CLI that compares effective settings across application versions and flags changes to inherited defaults."
