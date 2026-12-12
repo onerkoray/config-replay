@@ -1,6 +1,6 @@
 # Security policy
 
-Report suspected vulnerabilities privately to the maintainer. Include the CLI
+Report suspected vulnerabilities privately to [iletisim@korayoner.dev](mailto:iletisim@korayoner.dev). Include the CLI
 version, platform, and a minimal reproduction with synthetic values.
 
 The comparison runs offline and accepts bounded JSON inputs. Exported
