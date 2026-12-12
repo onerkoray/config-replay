@@ -4,6 +4,7 @@
 <img src="brand/logo.svg" alt="Config Replay logo" width="72">
 
 [![CI](https://github.com/onerkoray/config-replay/actions/workflows/ci.yml/badge.svg)](https://github.com/onerkoray/config-replay/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![config-replay on crates.io](https://img.shields.io/crates/v/config-replay)](https://crates.io/crates/config-replay)
 
 Compare what two versions of an application actually do with the same
 configuration. A schema can accept a saved policy in both versions while a
@@ -55,10 +56,16 @@ both versions on comparable machines with the same configuration.
 | release notes, [postgresqlco.nf](https://postgresqlco.nf), [why-upgrade.depesz.com](https://why-upgrade.depesz.com) | per release, not for your configuration | — | yes | — |
 | **Config Replay** | yes, from the running software | yes, per setting | any two snapshots | JSON, HTML, Markdown, pin file, exit codes |
 
-## Install locally
+## Install
 
 Use a Rust toolchain that supports Edition 2024 and the locked dependencies.
-From a source checkout or extracted local release archive:
+
+```sh
+cargo install --locked config-replay --version 0.2.0
+config-replay --version
+```
+
+### Build from a local checkout
 
 ```sh
 cargo install --path . --locked
