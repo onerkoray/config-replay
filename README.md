@@ -56,6 +56,8 @@ both versions on comparable machines with the same configuration.
 | release notes, [postgresqlco.nf](https://postgresqlco.nf), [why-upgrade.depesz.com](https://why-upgrade.depesz.com) | per release, not for your configuration | — | yes | — |
 | **Config Replay** | yes, from the running software | yes, per setting | any two snapshots | JSON, HTML, Markdown, pin file, exit codes |
 
+After comparing settings, you can rehearse schema changes with [PgChangeProof](https://github.com/onerkoray/pgchangeproof). The [interactive preview](https://pgchangeproof.korayoner.dev/#demo) compares a migration across PostgreSQL 16, 17 and 18.
+
 ## Install
 
 Use a Rust toolchain that supports Edition 2024 and the locked dependencies.
