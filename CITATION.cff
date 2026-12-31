@@ -6,6 +6,10 @@ authors:
   - family-names: "Öner"
     given-names: "Koray"
     orcid: "https://orcid.org/0009-0005-8730-3577"
+doi: "10.5281/zenodo.25832318"
+version: "0.1.0"
+date-released: "2026-12-06"
+commit: "ed81c1451d47e73d8b3bfd19aee9ebdd7cb0b9d8"
 repository-code: "https://github.com/onerkoray/config-replay"
 url: "https://config-replay.korayoner.dev/"
 license: MIT

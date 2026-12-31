@@ -6,6 +6,8 @@
 [![CI](https://github.com/onerkoray/config-replay/actions/workflows/ci.yml/badge.svg)](https://github.com/onerkoray/config-replay/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![config-replay on crates.io](https://img.shields.io/crates/v/config-replay)](https://crates.io/crates/config-replay)
 
+[Cite v0.1.0](CITATION.cff) · [DOI 10.5281/zenodo.25832318](https://doi.org/10.5281/zenodo.25832318)
+
 Compare what two versions of an application actually do with the same
 configuration. A schema can accept a saved policy in both versions while a
 changed default silently alters behavior.
